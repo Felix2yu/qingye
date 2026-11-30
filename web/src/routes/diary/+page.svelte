@@ -113,8 +113,10 @@
       <button
         class="chip"
         class:active={plantFilter === 0}
-        onclick={() => ((plantFilter = 0), load())}>全部</button
+        onclick={() => ((plantFilter = 0), load())}
       >
+        全部
+      </button>
       {#each plants as p (p.id)}
         <button
           class="chip"
