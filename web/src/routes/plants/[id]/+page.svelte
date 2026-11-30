@@ -174,9 +174,9 @@
   {:else if !plant}
     <p class="empty"><span class="emoji">🪴</span>植物不存在</p>
   {:else}
-    <button class="back btn btn-ghost btn-sm" onclick={() => goto(resolve('/plants'))}
-      >← 返回</button
-    >
+    <button class="back btn btn-ghost btn-sm" onclick={() => goto(resolve('/plants'))}>
+      ← 返回
+    </button>
 
     <div class="card hero-card">
       <div class="hero-thumb">
@@ -194,9 +194,10 @@
         {#if plant.note}<p class="note">{plant.note}</p>{/if}
         <div class="meta">
           {#if plant.location}<span>📍 {plant.location}</span>{/if}
-          {#if plant.room}<span
-              ><Icon name={plant.room.icon || 'house'} size={14} /> {plant.room.name}</span
-            >{/if}
+          {#if plant.room}<span>
+              <Icon name={plant.room.icon || 'house'} size={14} />
+              {plant.room.name}
+            </span>{/if}
           {#if plant.lightReq}<span>☀️ {plant.lightReq}</span>{/if}
           {#if plant.acquiredDate}<span>🗓️ {fmtDate(plant.acquiredDate)}</span>{/if}
         </div>
@@ -219,9 +220,9 @@
           {#if careGuide.link}
             <!-- eslint-disable svelte/no-navigation-without-resolve -- 第三方养护指南链接，不是 Kit 路由 -->
             ·
-            <a class="cg-link" href={careGuide.link} target="_blank" rel="noopener noreferrer"
-              >在线资料 ↗</a
-            >
+            <a class="cg-link" href={careGuide.link} target="_blank" rel="noopener noreferrer">
+              在线资料 ↗
+            </a>
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
           {/if}
         </div>
@@ -233,9 +234,9 @@
 
     <h2 class="section-title">养护任务（{tasks.length}）</h2>
     <div class="task-actions">
-      <button class="btn btn-primary btn-sm" onclick={() => (showTaskForm = true)}
-        >＋ 添加任务</button
-      >
+      <button class="btn btn-primary btn-sm" onclick={() => (showTaskForm = true)}>
+        ＋ 添加任务
+      </button>
     </div>
     {#if tasks.length === 0}
       <p class="empty">暂无任务，添加后会在到期日出现在「今日」</p>
@@ -328,9 +329,9 @@
         {/each}
       </div>
     {/if}
-    <button class="btn btn-ghost" onclick={() => goto(resolve(`/diary?plantId=${plant!.id}`))}
-      >查看全部日记 →</button
-    >
+    <button class="btn btn-ghost" onclick={() => goto(resolve(`/diary?plantId=${plant!.id}`))}>
+      查看全部日记 →
+    </button>
   {/if}
 </div>
 

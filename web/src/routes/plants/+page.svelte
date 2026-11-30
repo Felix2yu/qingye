@@ -261,9 +261,9 @@
 
   {#if rooms.length > 0}
     <div class="chips">
-      <button class="chip" class:active={roomFilter === 0} onclick={() => (roomFilter = 0)}
-        >全部</button
-      >
+      <button class="chip" class:active={roomFilter === 0} onclick={() => (roomFilter = 0)}>
+        全部
+      </button>
       {#each rooms as r (r.id)}
         <button
           class="chip"
@@ -461,9 +461,9 @@
                 {/each}
               </div>
             {/if}
-            <button class="btn btn-danger btn-sm room-del" onclick={() => removeRoom(r)}
-              >删除</button
-            >
+            <button class="btn btn-danger btn-sm room-del" onclick={() => removeRoom(r)}>
+              删除
+            </button>
           </div>
         {/each}
         {#if editRooms.length === 0}

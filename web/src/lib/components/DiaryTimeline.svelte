@@ -27,8 +27,9 @@
             <button
               class="link"
               onclick={() => goto(resolve('/plants/[id]', { id: String(d.plantId) }))}
-              >{d.plant?.name ?? '植物'}</button
             >
+              {d.plant?.name ?? '植物'}
+            </button>
             {#if onDelete}
               <button class="del" onclick={() => onDelete(d.id)}>删除</button>
             {/if}

@@ -274,8 +274,9 @@
       <div class="setting-title">🌤️ 天气智能养护</div>
       <div class="muted">
         {#if !weatherAvailable}
-          <span class="warn">未配置和风天气 API Key（环境变量 QWEATHER_KEY），天气策略不可用。</span
-          >
+          <span class="warn">
+            未配置和风天气 API Key（环境变量 QWEATHER_KEY），天气策略不可用。
+          </span>
         {:else}
           依据实时天气自动调整养护策略，并在下方查看调整日志。
         {/if}
@@ -382,10 +383,10 @@
         {syncing ? '同步中…' : '同步热门植物'}
       </button>
       {#if syncNow}
-        <span class="muted sync-live"
-          >正在同步第 {syncNow.index}/{syncNow.total} 个：{syncNow.name}（已加 {syncNow.added} · 失败
-          {syncNow.failed} · 同物异名 {syncNow.duplicated} · 已排除 {syncNow.skipped}）</span
-        >
+        <span class="muted sync-live">
+          正在同步第 {syncNow.index}/{syncNow.total} 个：{syncNow.name}（已加 {syncNow.added} · 失败
+          {syncNow.failed} · 同物异名 {syncNow.duplicated} · 已排除 {syncNow.skipped}）
+        </span>
       {:else if syncReport}
         <span class="muted">{syncReport.message}</span>
       {/if}

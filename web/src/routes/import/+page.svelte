@@ -139,9 +139,9 @@
   </p>
 
   <div class="tabs">
-    <button class:active={mode === 'plants'} onclick={() => (mode = 'plants')}
-      >导入植物 (CSV)</button
-    >
+    <button class:active={mode === 'plants'} onclick={() => (mode = 'plants')}>
+      导入植物 (CSV)
+    </button>
     <button class:active={mode === 'tasks'} onclick={() => (mode = 'tasks')}>导入任务 (CSV)</button>
     <button class:active={mode === 'template'} onclick={() => (mode = 'template')}>模板复制</button>
   </div>
@@ -159,10 +159,10 @@
       <div class="sample">
         表头示例：
         <code>{mode === 'plants' ? samplePlants : sampleTasks}</code>
-        <span class="hint"
-          >任务类型取值：water(浇水) / fertilize(施肥) / mist(喷雾) / repot(换盆) / prune(修剪) /
-          clean(清理) / pesticide(除虫) / other(其他)</span
-        >
+        <span class="hint">
+          任务类型取值：water(浇水) / fertilize(施肥) / mist(喷雾) / repot(换盆) / prune(修剪) /
+          clean(清理) / pesticide(除虫) / other(其他)
+        </span>
       </div>
     </div>
 
@@ -182,14 +182,14 @@
           <tbody>
             {#each preview.rows as r (r.line)}
               <tr class:errrow={r.status === 'error'}>
-                <td
-                  ><input
+                <td>
+                  <input
                     type="checkbox"
                     checked={selected.has(r.line)}
                     onchange={() => toggle(r.line)}
                     disabled={r.status === 'error'}
-                  /></td
-                >
+                  />
+                </td>
                 <td>{r.line}</td>
                 <td>
                   <span class="badge {r.status}">
@@ -216,14 +216,14 @@
       <div class="mt field-label" id="tpl-target">目标植物（勾选要应用模板的植物）</div>
       <div class="checks" role="group" aria-labelledby="tpl-target">
         {#each plants as p (p.id)}
-          <label class="chk"
-            ><input
+          <label class="chk">
+            <input
               type="checkbox"
               checked={targetSel.has(p.id)}
               onchange={() => toggleTarget(p.id)}
             />
-            {p.name}</label
-          >
+            {p.name}
+          </label>
         {/each}
       </div>
       <button class="primary" onclick={doTplPreview} disabled={loading || !sourceId}>预览</button>
