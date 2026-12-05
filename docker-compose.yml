@@ -10,7 +10,6 @@ services:
       PORT: "8081"
       DB_PATH: "/app/data/qingye.db"
       UPLOAD_DIR: "/app/uploads"
-      WEB_DIR: "/app/web"
       CORS_ORIGINS: "*"
       GIN_MODE: "release"
       MAX_UPLOAD_MB: "10"

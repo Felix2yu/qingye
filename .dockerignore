@@ -8,7 +8,7 @@ uploads
 qingye
 *.db
 
-# 装配式镜像：bin/ 与 dist/ 是 Dockerfile 的 COPY 源，绝不能排除
+# 装配式镜像：bin/ 是 Dockerfile 的 COPY 源，绝不能排除（前端已 embed 进二进制）
 # 环境文件
 **/.env
 **/.env.local

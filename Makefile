@@ -16,11 +16,11 @@ WEB_PORT ?= 5173
 
 help: ## 查看可用命令
 	@echo "青野集 QingYe 开发命令："
-	@echo "  make build           前端 → web/build → dist/，再编译后端到 bin/qingye"
+	@echo "  make build           前端 → web/build → internal/web/dist（embed），再编译后端到 bin/qingye"
 	@echo "  make dev             起后端（前端另开终端 make run-web）"
 	@echo "  make test            跑 Go 与前端单测"
 	@echo "  make lint            gofmt 检查 + go vet + svelte-check"
-	@echo "  make docker          构建镜像（装配式，先出二进制与 dist/）"
+	@echo "  make docker          构建镜像（装配式，先出内嵌前端的二进制）"
 	@echo "  make install-server  安装后端依赖"
 	@echo "  make install-web     安装前端依赖"
 	@echo "  make run-server      启动后端 (http://localhost:$(SERVER_PORT))"
@@ -28,11 +28,10 @@ help: ## 查看可用命令
 	@echo "  make build-web       只构建前端"
 	@echo "  make stop            停止后端 / 前端进程"
 
-# 前端产物落 web/build，再由 Dockerfile 从根 dist/ COPY 进镜像
+# 前端产物 stage 进 internal/web/dist 供 go:embed，单文件自带前端
 build: build-web
-	rm -rf dist
-	mkdir -p dist
-	cp -R web/build/. dist/
+	mkdir -p internal/web/dist
+	cp -R web/build/. internal/web/dist/
 	mkdir -p bin
 	go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(BIN) $(MAIN)
 
@@ -56,12 +55,15 @@ lint-strict: lint
 fmt:
 	gofmt -w $$(git ls-files '*.go')
 
-# 装配式镜像：先出 bin/qingye 与 dist/，镜像只负责 COPY
+# 装配式镜像：先出内嵌前端的 bin/qingye，镜像只负责 COPY 二进制
 docker: build
 	docker build -t qingye:dev .
 
 clean:
 	rm -rf bin dist web/build web/.svelte-kit coverage.out
+	rm -rf internal/web/dist
+	mkdir -p internal/web/dist
+	touch internal/web/dist/.gitkeep
 
 install-server:
 	go mod download

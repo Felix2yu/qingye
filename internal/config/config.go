@@ -18,7 +18,7 @@ type Config struct {
 	PlantbookClientID string   // Plantbook OAuth2 client_id（在线植物资料，与 secret 同时配置才启用）
 	PlantbookSecret   string   // Plantbook OAuth2 client_secret
 	PlantbookToken    string   // 可选：直接使用的 access_token（对应官方 PLANTBOOK_ACCESS_TOKEN，调试用）
-	WebDir            string   // 前端静态构建目录（为空则只提供 API，不托管页面）
+	WebDir            string   // 可选：覆盖前端来源的磁盘目录；默认用 go:embed 内嵌产物
 }
 
 // Load 从环境变量加载配置（支持 .env 文件）

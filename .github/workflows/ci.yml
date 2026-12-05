@@ -51,6 +51,7 @@ jobs:
       # 纯 Go SQLite 驱动（glebarez/sqlite），无需 CGO，静态编译即可
       cgo: off
       web-dir: web
+      # 前端 go:embed 进二进制：stage 到 internal/web/dist 再编译（保留 .gitkeep）
       frontend-stage-command: |
-        mkdir -p dist
-        cp -R web/build/. dist/
+        mkdir -p internal/web/dist
+        cp -R web/build/. internal/web/dist/

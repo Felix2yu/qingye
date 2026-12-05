@@ -1,13 +1,16 @@
 package router
 
 import (
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
 	"qingye/server/internal/config"
 	"qingye/server/internal/handlers"
+	"qingye/server/internal/web"
 
 	"github.com/gin-gonic/gin"
 )
@@ -94,16 +97,26 @@ func Setup(r *gin.Engine, cfg *config.Config) {
 	api.POST("/import/confirm", importH.Confirm)
 	api.POST("/import/template-preview", importH.TemplatePreview)
 
-	// 前端静态站点（SPA）：用 WEB_DIR 指向构建产物目录；未配置则不托管页面
+	// 前端静态站点（SPA）：WEB_DIR 磁盘目录优先，否则 go:embed 内嵌产物
 	serveWeb(r, cfg.WebDir)
 }
 
-// serveWeb 将前端静态构建目录挂到根路径，并对非 /api、非 /uploads 的未知路由
-// 回退到 index.html（SPA 前端路由）。WebDir 为空时跳过。
+// serveWeb 挂载 SPA 到根路径，非 /api、非 /uploads 的未知路由回退 index.html。
+// 顺序：WEB_DIR 磁盘（有 index.html 时）→ go:embed 内嵌 → 都没有则只提供 API。
 func serveWeb(r *gin.Engine, webDir string) {
-	if strings.TrimSpace(webDir) == "" {
+	if dir := strings.TrimSpace(webDir); dir != "" && web.HasBuildDir(dir) {
+		serveWebDir(r, dir)
 		return
 	}
+	if web.HasBuild() {
+		serveWebFS(r)
+		return
+	}
+	// 无前端产物：纯 API，NoRoute 不注册
+}
+
+// serveWebDir 从磁盘目录托管（开发期或 WEB_DIR 覆盖）。
+func serveWebDir(r *gin.Engine, webDir string) {
 	index := filepath.Join(webDir, "index.html")
 	r.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
@@ -111,14 +124,49 @@ func serveWeb(r *gin.Engine, webDir string) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 			return
 		}
-		// 尝试直接返回静态文件（如 /_app/xxx.js、/favicon.svg）
 		file := filepath.Join(webDir, filepath.Clean(p))
 		if info, err := os.Stat(file); err == nil && !info.IsDir() {
 			c.File(file)
 			return
 		}
-		// 其余回退到 SPA 入口
 		c.File(index)
+	})
+}
+
+// serveWebFS 从 go:embed 内嵌产物托管（单二进制分发）。
+func serveWebFS(r *gin.Engine) {
+	fsys := web.FS()
+	index, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		return
+	}
+	fileServer := http.FileServer(http.FS(fsys))
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api") || strings.HasPrefix(p, "/uploads") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			return
+		}
+		name := strings.TrimPrefix(path.Clean(p), "/")
+		if name == "" || name == "." {
+			name = "index.html"
+		}
+		if _, err := fs.Stat(fsys, name); err == nil {
+			if strings.HasPrefix(p, "/_app/") || strings.HasPrefix(p, "/assets/") {
+				c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				c.Header("Cache-Control", "no-cache")
+			}
+			if strings.HasSuffix(p, ".webmanifest") {
+				c.Header("Content-Type", "application/manifest+json")
+			}
+			c.Request.URL.Path = "/" + name
+			fileServer.ServeHTTP(c.Writer, c.Request)
+			return
+		}
+		// SPA 路由回退 index.html
+		c.Header("Cache-Control", "no-cache")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	})
 }
 

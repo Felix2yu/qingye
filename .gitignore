@@ -5,6 +5,9 @@ web/node_modules/
 # ---- 前端构建产物 ----
 web/build/
 web/.svelte-kit/
+# embed 位：产物不入库，只留 .gitkeep 让未构建时 //go:embed all:dist 也能编译
+internal/web/dist/*
+!internal/web/dist/.gitkeep
 
 # ---- 运行时数据（不要入库） ----
 # 全部加 / 锚定：无斜杠的规则会匹配任意层级的同名目录

@@ -89,7 +89,7 @@ make build-web          # 输出到 web/build（adapter-static 静态 SPA）
 cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 ```
 
-构建后的 `web/build` 可由后端 `WEB_DIR` 指向并同源托管。
+构建后的 `web/build` 会由 `make build` / CI stage 进 `internal/web/dist` 并 go:embed 进二进制；也可用 `WEB_DIR` 指向磁盘目录覆盖。
 
 ---
 
@@ -116,7 +116,7 @@ cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 - **照片存储**：SQLite 仅存元数据（路径/说明/时间），图片文件存本地 `uploads/`。
 - **事务保证**：「完成任务 + 写日志 + 更新 next_due」在同一事务内完成。
 - **统一响应**：所有接口返回 `{ code, message, data }`，`code=0` 表示成功。
-- **前端静态托管**：生产镜像内前端为静态 SPA，由后端 `WEB_DIR` 指向并同源托管；未知非 API 路由回退 `index.html`（SPA 前端路由）。
+- **前端静态托管**：生产二进制已 go:embed 内嵌前端 SPA（`WEB_DIR` 可指向磁盘目录覆盖）；未知非 API 路由回退 `index.html`（SPA 前端路由）。
 - **在线资料库唯一键**：Plantbook 以学名 `pid` 作唯一键，避免中文名歧义；详情带 `lang=zh` 直接取回中文，无需第三方翻译。
 
 ---
@@ -172,7 +172,7 @@ cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 PORT=8081
 DB_PATH=./data/qingye.db
 UPLOAD_DIR=./uploads
-WEB_DIR=               # 前端静态构建目录；留空则只提供 API，不托管页面
+WEB_DIR=               # 可选：覆盖前端来源的磁盘目录；默认用二进制内嵌产物（go:embed）
 CORS_ORIGINS=http://localhost:5173
 MAX_UPLOAD_MB=10
 
