@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"qingye/server/internal/config"
@@ -51,17 +54,60 @@ func (b *plantBody) toModel(id uint) (*models.Plant, error) {
 
 // PlantHandler 植物与房间
 type PlantHandler struct {
-	plants  *services.PlantService
-	rooms   *services.RoomService
-	library *services.LibraryService
+	plants    *services.PlantService
+	rooms     *services.RoomService
+	library   *services.LibraryService
+	uploadDir string
 }
 
 func NewPlantHandler(cfg *config.Config) *PlantHandler {
 	return &PlantHandler{
-		plants:  services.NewPlantService(),
-		rooms:   services.NewRoomService(),
-		library: services.NewLibraryService(cfg),
+		plants:    services.NewPlantService(),
+		rooms:     services.NewRoomService(),
+		library:   services.NewLibraryService(cfg),
+		uploadDir: cfg.UploadDir,
 	}
+}
+
+// UploadPlantPhoto 上传/替换植物头像：POST /api/plants/:id/photo（multipart 字段 image）。
+func (h *PlantHandler) UploadPlantPhoto(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	file, err := c.FormFile("image")
+	if err != nil {
+		BadRequest(c, "缺少图片")
+		return
+	}
+	if file.Size <= 0 || file.Size > 8<<20 {
+		BadRequest(c, "图片需小于 8MB")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp":
+	default:
+		BadRequest(c, "只支持 jpg / png / webp")
+		return
+	}
+	plant, err := h.plants.Get(id)
+	if err != nil {
+		BadRequest(c, "植物不存在")
+		return
+	}
+	name := fmt.Sprintf("plant_%d_%d%s", id, time.Now().UnixNano(), ext)
+	if err := c.SaveUploadedFile(file, filepath.Join(h.uploadDir, name)); err != nil {
+		ServerError(c, "图片保存失败")
+		return
+	}
+	plant.Photo = "/uploads/" + name
+	updated, err := h.plants.Update(plant)
+	if err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	OK(c, updated)
 }
 
 // ---- 房间 ----

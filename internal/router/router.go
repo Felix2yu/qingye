@@ -39,6 +39,7 @@ func Setup(r *gin.Engine, cfg *config.Config) {
 	api.PUT("/plants/:id", plantH.UpdatePlant)
 	api.DELETE("/plants/:id", plantH.DeletePlant)
 	api.GET("/plants/:id/care-guide", plantH.CareGuide)
+	api.POST("/plants/:id/photo", plantH.UploadPlantPhoto)
 
 	// 任务
 	taskH := handlers.NewTaskHandler()

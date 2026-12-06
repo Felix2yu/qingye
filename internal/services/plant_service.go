@@ -119,11 +119,12 @@ func (s *RoomService) ListWithStats() ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(rooms))
 	for _, r := range rooms {
 		out = append(out, map[string]any{
-			"id":    r.ID,
-			"name":  r.Name,
-			"sort":  r.Sort,
-			"count": stats[r.ID],
-			"icon":  r.Icon,
+			"id":        r.ID,
+			"name":      r.Name,
+			"sort":      r.Sort,
+			"count":     stats[r.ID],
+			"icon":      r.Icon,
+			"isOutdoor": r.IsOutdoor,
 		})
 	}
 	return out, nil
