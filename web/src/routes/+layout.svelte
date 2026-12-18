@@ -1,6 +1,7 @@
 <script lang="ts">
   import '../app.css';
   import NavBar from '#lib/components/NavBar.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import { toast } from '#lib/stores.js';
   import { theme } from '#lib/theme.svelte.js';
   import { initOfflineSync } from '#lib/offline.js';
@@ -43,6 +44,8 @@
     {toast.current.text}
   </div>
 {/if}
+
+<ConfirmDialog />
 
 <style>
   .content {

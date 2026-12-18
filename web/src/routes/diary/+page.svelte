@@ -3,6 +3,7 @@
   import { api } from '#lib/api.js';
   import type { Plant, PhotoDiary } from '#lib/api.js';
   import { showToast } from '#lib/stores.js';
+  import { askConfirm } from '#lib/confirm.svelte.js';
   import { compressImage } from '#lib/compress.js';
   import DiaryTimeline from '#lib/components/DiaryTimeline.svelte';
   import { page } from '$app/state';
@@ -80,7 +81,12 @@
   }
 
   async function del(id: number) {
-    if (!confirm('删除这条日记？')) return;
+    const ok = await askConfirm({
+      title: '删除这条日记？',
+      confirmText: '删除',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteDiary(id);
       showToast('已删除');

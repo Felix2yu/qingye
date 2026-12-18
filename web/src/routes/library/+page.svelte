@@ -3,6 +3,7 @@
   import { api } from '#lib/api.js';
   import type { PlantLibrary } from '#lib/api.js';
   import { showToast } from '#lib/stores.js';
+  import { askConfirm } from '#lib/confirm.svelte.js';
   import { zhCategory, zhOrigin } from '#lib/plant-zh.js';
   import CareGuide from '#lib/components/CareGuide.svelte';
 
@@ -105,11 +106,13 @@
   }
 
   async function resyncAndTranslate() {
-    if (
-      !confirm(
-        '将从Plantbook重新拉取所有植物的英文指南并翻译为中文，消耗API配额（每日200次上限）。确定继续？'
-      )
-    ) {
+    const ok = await askConfirm({
+      title: '重新拉取并翻译全部指南？',
+      description:
+        '将从 Plantbook 重新拉取所有植物的英文指南并翻译为中文，消耗 API 配额（每日 200 次上限）。',
+      confirmText: '继续'
+    });
+    if (!ok) {
       return;
     }
     resyncing = true;
@@ -128,7 +131,13 @@
   }
 
   async function clearLibrary() {
-    if (!confirm('确定要清空资料库所有数据吗？此操作不可恢复！')) {
+    const ok = await askConfirm({
+      title: '清空资料库所有数据？',
+      description: '此操作不可恢复！',
+      confirmText: '全部清空',
+      danger: true
+    });
+    if (!ok) {
       return;
     }
     try {

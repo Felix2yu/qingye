@@ -3,6 +3,8 @@
 import { browser } from '$app/env';
 import { showToast } from './stores';
 import { enqueue, prepareRequest } from './offline';
+import { ApiError as TransportApiError, createHttpClient } from './http-client';
+import type { RequestOptions, ResponseContext } from './http-client';
 
 export interface ApiResponse<T> {
   code: number;
@@ -131,21 +133,53 @@ function parseBodyPlaceholder(body?: BodyInit | null): unknown {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+// 成功响应也走 envelope：HTTP 200 但 code!==0 仍是业务失败，抛后端 message（旧契约）。
+function unwrapEnvelope<T>(ctx: ResponseContext): T {
+  if (ctx.status === 204 || ctx.text === '') return undefined as T;
+  const envelope = ctx.json as ApiResponse<T> | null;
+  if (ctx.jsonOk && envelope && typeof envelope === 'object' && 'code' in envelope) {
+    if (envelope.code !== 0) {
+      throw new Error(envelope.message || `请求失败 (${ctx.status})`);
+    }
+    return envelope.data;
+  }
+  // 非 envelope 响应：JSON 原样返回，否则返回原文（交给调用方诊断）
+  return (ctx.jsonOk ? ctx.json : ctx.text) as T;
+}
+
+// 传输层统一走治理标准副本（sync-web-preset.py 逐字节同步，勿手改 http-client.ts）。
+// 只负责 text/JSON；SSE 流式同步（syncPopularLibraryStream 等）与离线重放仍用原生 fetch。
+const httpClient = createHttpClient({
+  normalize: unwrapEnvelope,
+  resolveErrorMessage: (ctx) => {
+    const body = ctx.json as ApiResponse<unknown> | null;
+    if (
+      ctx.jsonOk &&
+      body &&
+      typeof body === 'object' &&
+      typeof body.message === 'string' &&
+      body.message
+    ) {
+      return body.message;
+    }
+    return `请求失败 (${ctx.status})`;
+  }
+});
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const isForm = options?.body instanceof FormData;
   const method = options?.method ?? 'GET';
   const isMutation = method !== 'GET' && method !== 'HEAD';
   const url = `${BASE}${path}`;
+  const finalOptions: RequestOptions = {
+    ...options,
+    // 旧实现无客户端超时：普通 JSON 走标准 30s，FormData 照片上传显式不超时
+    timeoutMs: options.timeoutMs ?? (isForm ? 0 : undefined),
+    // 与旧逻辑一致：仅在调用方未给 headers 时按是否 FormData 决定 JSON 头
+    headers: options.headers ?? (isForm ? undefined : { 'Content-Type': 'application/json' })
+  };
   try {
-    const res = await fetch(url, {
-      headers: isForm ? undefined : { 'Content-Type': 'application/json' },
-      ...options
-    });
-    const json = (await res.json().catch(() => null)) as ApiResponse<T> | null;
-    if (!res.ok || !json || json.code !== 0) {
-      throw new Error(json?.message || `请求失败 (${res.status})`);
-    }
-    return json.data;
+    return await httpClient.request<T>(url, finalOptions);
   } catch (err) {
     // 仅在“断网”时把写操作写入离线队列，其余错误原样抛出
     if (isMutation && browser && !navigator.onLine) {
@@ -159,6 +193,10 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
         // 队列不可用（如隐私模式禁用 IndexedDB）时退回原始错误
         throw err;
       }
+    }
+    // 保持旧口径：上层只消费普通 Error 的 message；传输层 ApiError 在这里转回
+    if (err instanceof TransportApiError) {
+      throw new Error(err.message, { cause: err });
     }
     throw err;
   }

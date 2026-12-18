@@ -17,6 +17,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import CareGuide from '#lib/components/CareGuide.svelte';
   import { showToast } from '#lib/stores.js';
+  import { askConfirm } from '#lib/confirm.svelte.js';
   import { goto } from '$app/navigation';
 
   const id = Number(page.params.id);
@@ -108,7 +109,13 @@
 
   async function remove() {
     if (!plant) return;
-    if (!confirm(`确定删除「${plant.name}」？相关任务与日记也会一并删除。`)) return;
+    const ok = await askConfirm({
+      title: `删除「${plant.name}」？`,
+      description: '相关任务与日记也会一并删除。',
+      confirmText: '删除',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deletePlant(plant.id);
       showToast('已删除');

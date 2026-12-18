@@ -3,6 +3,7 @@
   import { api } from '#lib/api.js';
   import type { Plant, Room, Task, OnlineCandidate, PlantLibrary } from '#lib/api.js';
   import { showToast } from '#lib/stores.js';
+  import { askConfirm } from '#lib/confirm.svelte.js';
   import { imgUrl } from '#lib/api.js';
   import Icon from '#lib/components/Icon.svelte';
   import { ROOM_ICONS } from '#lib/format.js';
@@ -98,11 +99,16 @@
 
   async function removeRoom(r: Room) {
     const count = Number(r.count ?? 0);
-    const tip =
-      count > 0
-        ? `房间「${r.name}」下还有 ${count} 株植物，需先移出或删除才能删除房间。仍要尝试吗？`
-        : `确定删除房间「${r.name}」？`;
-    if (!confirm(tip)) return;
+    const ok = await askConfirm({
+      title: `删除房间「${r.name}」？`,
+      description:
+        count > 0
+          ? `房间「${r.name}」下还有 ${count} 株植物，需先移出或删除才能删除房间。仍要尝试吗？`
+          : undefined,
+      confirmText: '删除',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteRoom(r.id);
       showToast('已删除房间');
