@@ -12,10 +12,17 @@ import (
 )
 
 // qweatherAPIKey 和风天气 API Key（环境变量 QWEATHER_KEY），未配置时天气模块关闭
-func qweatherAPIKey() string { return os.Getenv("QWEATHER_KEY") }
+func qingyeEnv(key string) string {
+	if v := os.Getenv("QINGYE_" + key); v != "" {
+		return v
+	}
+	return os.Getenv(key)
+}
+
+func qweatherAPIKey() string { return qingyeEnv("QWEATHER_KEY") }
 
 // QWeatherKeyAvailable 是否已配置天气 API Key
-func QWeatherKeyAvailable() bool { return os.Getenv("QWEATHER_KEY") != "" }
+func QWeatherKeyAvailable() bool { return qweatherAPIKey() != "" }
 
 // WeatherNow 实时天气结果
 type WeatherNow struct {
@@ -33,7 +40,7 @@ func QWeatherNow(loc string) (*WeatherNow, error) {
 	if key == "" {
 		return nil, fmt.Errorf("未配置 QWEATHER_KEY 环境变量，天气模块不可用")
 	}
-	base := strings.TrimRight(os.Getenv("QWEATHER_API"), "/")
+	base := strings.TrimRight(qingyeEnv("QWEATHER_API"), "/")
 	if base == "" {
 		base = "https://devapi.qweather.com/v7/weather/now"
 	}

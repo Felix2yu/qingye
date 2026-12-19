@@ -73,3 +73,16 @@ func TestLoad_emptyCSV(t *testing.T) {
 		t.Errorf("empty CSV CORSOrigins = %v, want empty", cfg.CORSOrigins)
 	}
 }
+
+func TestLoad_prefixedTakesPrecedence(t *testing.T) {
+	t.Setenv("QINGYE_PORT", "9191")
+	t.Setenv("PORT", "9090")
+	t.Setenv("QINGYE_DB_PATH", "/tmp/prefixed.db")
+	cfg := Load()
+	if cfg.Port != "9191" {
+		t.Errorf("prefixed Port = %q, want 9191", cfg.Port)
+	}
+	if cfg.DBPath != "/tmp/prefixed.db" {
+		t.Errorf("prefixed DBPath = %q, want /tmp/prefixed.db", cfg.DBPath)
+	}
+}

@@ -15,10 +15,10 @@ COPY --chmod=755 bin/qingye /app/qingye
 
 RUN mkdir -p /app/data /app/uploads
 
-ENV PORT=8081 \
-    DB_PATH=/app/data/qingye.db \
-    UPLOAD_DIR=/app/uploads \
-    CORS_ORIGINS=* \
+ENV QINGYE_PORT=8081 \
+    QINGYE_DB_PATH=/app/data/qingye.db \
+    QINGYE_UPLOAD_DIR=/app/uploads \
+    QINGYE_CORS_ORIGINS=* \
     GIN_MODE=release \
     APP_DATA_DIR="/app/data /app/uploads"
 

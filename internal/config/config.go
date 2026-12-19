@@ -38,7 +38,11 @@ func Load() *Config {
 	}
 }
 
+// getEnv 读取配置项：优先 QINGYE_<KEY>，兼容无前缀旧名称 <KEY>。
 func getEnv(key, fallback string) string {
+	if v := os.Getenv("QINGYE_" + key); v != "" {
+		return v
+	}
 	if v := os.Getenv(key); v != "" {
 		return v
 	}

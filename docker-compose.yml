@@ -7,12 +7,13 @@ services:
     ports:
       - "${PORT:-8081}:8081"
     environment:
-      PORT: "8081"
-      DB_PATH: "/app/data/qingye.db"
-      UPLOAD_DIR: "/app/uploads"
-      CORS_ORIGINS: "*"
+      # 环境变量统一 QINGYE_ 前缀；无前缀旧名仍兼容，详见 README
+      QINGYE_PORT: "8081"
+      QINGYE_DB_PATH: "/app/data/qingye.db"
+      QINGYE_UPLOAD_DIR: "/app/uploads"
+      QINGYE_CORS_ORIGINS: "*"
       GIN_MODE: "release"
-      MAX_UPLOAD_MB: "10"
+      QINGYE_MAX_UPLOAD_MB: "10"
       # 外部备份工具（docker-db-auto-backup）经 docker exec 调用的自导出命令：
       # `/app/qingye backup` 把 VACUUM INTO 的 SQLite 一致性快照写到 stdout，只读、不跑迁移。
       # (a) 这一条必须显式声明：二进制装在 /app 而 /app 不在 PATH 上，命令必须写成绝对路径，
@@ -23,9 +24,9 @@ services:
       # (c) 导出身份沿用基镜烘入的 PUID/PGID（与数据属主一致），无需 BACKUP_SQLITE_USER。
       BACKUP_SQLITE_CMD: "/app/qingye backup"
       # 可选：Plantbook 在线植物库 OAuth2 凭据（open.plantbook.io 注册获取，留空则禁用在线匹配）
-      PLANTBOOK_CLIENT_ID: "${PLANTBOOK_CLIENT_ID:-}"
-      PLANTBOOK_CLIENT_SECRET: "${PLANTBOOK_CLIENT_SECRET:-}"
-      PLANTBOOK_ACCESS_TOKEN: "${PLANTBOOK_ACCESS_TOKEN:-}"
+      QINGYE_PLANTBOOK_CLIENT_ID: "${QINGYE_PLANTBOOK_CLIENT_ID:-}"
+      QINGYE_PLANTBOOK_CLIENT_SECRET: "${QINGYE_PLANTBOOK_CLIENT_SECRET:-}"
+      QINGYE_PLANTBOOK_ACCESS_TOKEN: "${QINGYE_PLANTBOOK_ACCESS_TOKEN:-}"
     volumes:
       - qingye-data:/app/data
       - qingye-uploads:/app/uploads

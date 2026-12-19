@@ -59,7 +59,7 @@ make install-web      # npm install
 ```bash
 make run-server
 # 或手动：
-cd server && PORT=8081 go run .
+cd server && QINGYE_PORT=8081 go run .
 ```
 
 后端默认监听 `http://localhost:8081`（8080 常被本机其他应用占用，已避开）。
@@ -86,7 +86,7 @@ cd web && npm run dev
 
 ```bash
 make build-web          # 输出到 web/build（adapter-static 静态 SPA）
-cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
+cd server && QINGYE_PORT=8081 CGO_ENABLED=1 go build -o qingye .
 ```
 
 构建后的 `web/build` 会由 `make build` / CI stage 进 `internal/web/dist` 并 go:embed 进二进制；也可用 `WEB_DIR` 指向磁盘目录覆盖。
@@ -103,7 +103,7 @@ cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 | 照片日记 | 按植物记录照片与文字，时间线展示成长瞬间 |
 | 智能规划 | 用户设置工作日/休息日，系统仅在工作日展示当日任务 |
 | 植物资料库 | 内置 10 种本地中文养护指南；配置 Plantbook OAuth2 凭据后可在线匹配，并基于内置 500+ 条「中文名-学名」映射表批量同步植物中文指南 |
-| 天气策略 | 集成和风天气，按实时温度/降雨自动调整浇水施肥频率并记录日志（需 `QWEATHER_KEY`） |
+| 天气策略 | 集成和风天气，按实时温度/降雨自动调整浇水施肥频率并记录日志（需 `QINGYE_QWEATHER_KEY`） |
 | 批量导入 | CSV 批量导入植物/任务，**先预览后确认**；支持把某株植物的任务模板复制给多株植物 |
 | 设置中心 | 工作日选择器、天气策略配置、资料库同步 |
 
@@ -116,7 +116,7 @@ cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 - **照片存储**：SQLite 仅存元数据（路径/说明/时间），图片文件存本地 `uploads/`。
 - **事务保证**：「完成任务 + 写日志 + 更新 next_due」在同一事务内完成。
 - **统一响应**：所有接口返回 `{ code, message, data }`，`code=0` 表示成功。
-- **前端静态托管**：生产二进制已 go:embed 内嵌前端 SPA（`WEB_DIR` 可指向磁盘目录覆盖）；未知非 API 路由回退 `index.html`（SPA 前端路由）。
+- **前端静态托管**：生产二进制已 go:embed 内嵌前端 SPA（`QINGYE_WEB_DIR` 可指向磁盘目录覆盖）；未知非 API 路由回退 `index.html`（SPA 前端路由）。
 - **在线资料库唯一键**：Plantbook 以学名 `pid` 作唯一键，避免中文名歧义；详情带 `lang=zh` 直接取回中文，无需第三方翻译。
 
 ---
@@ -169,26 +169,28 @@ cd server && PORT=8081 CGO_ENABLED=1 go build -o qingye .
 **后端** 仓库根 `.env`（参考 `.env.example`；后端已从 `server/` 回根，工作目录即仓库根）：
 
 ```
-PORT=8081
-DB_PATH=./data/qingye.db
-UPLOAD_DIR=./uploads
-WEB_DIR=               # 可选：覆盖前端来源的磁盘目录；默认用二进制内嵌产物（go:embed）
-CORS_ORIGINS=http://localhost:5173
-MAX_UPLOAD_MB=10
+QINGYE_PORT=8081
+QINGYE_DB_PATH=./data/qingye.db
+QINGYE_UPLOAD_DIR=./uploads
+QINGYE_WEB_DIR=         # 可选：覆盖前端来源的磁盘目录；默认用二进制内嵌产物（go:embed）
+QINGYE_CORS_ORIGINS=http://localhost:5173
+QINGYE_MAX_UPLOAD_MB=10
 
 # 可选：Plantbook 在线植物库 OAuth2 凭据（open.plantbook.io 注册后在 API keys 生成）
 # 两个变量同时配置后启用「在线匹配 / 批量同步」，留空则只用本地资料库
-PLANTBOOK_CLIENT_ID=
-PLANTBOOK_CLIENT_SECRET=
+QINGYE_PLANTBOOK_CLIENT_ID=
+QINGYE_PLANTBOOK_CLIENT_SECRET=
 # 可选：直接使用的 access_token（调试用，一般无需填写）
-PLANTBOOK_ACCESS_TOKEN=
+QINGYE_PLANTBOOK_ACCESS_TOKEN=
 
 # 可选：和风天气 API Key（dev.qweather.com 注册获取）
 # 配置后启用天气智能养护策略，留空则天气模块关闭
-QWEATHER_KEY=
+QINGYE_QWEATHER_KEY=
 # 可选：和风天气接口地址（默认 https://devapi.qweather.com/v7/weather/now）
-QWEATHER_API=
+QINGYE_QWEATHER_API=
 ```
+
+> 环境变量统一使用 `QINGYE_` 前缀；旧的无前缀名称（`PORT`、`DB_PATH`、`PLANTBOOK_CLIENT_ID`、`QWEATHER_KEY` 等）仍作为兼容回退读取，新部署请改用新名称。
 
 **前端** `web/.env`（参考 `web/.env.example`）：
 
@@ -207,16 +209,16 @@ VITE_API_BASE=
 - **高温**（高于 `hotTemp`）：自动降低施肥频率，保持或适度增加浇水
 - **降雨**：自动推迟室外植物的浇水任务 `rainDelayH` 小时
 - 调整幅度（`waterAdj` / `fertAdj`，百分比）、温度阈值、降雨推迟时长均可在设置页自定义
-- 后台每 `pollMinutes` 分钟轮询一次；未配置 `QWEATHER_KEY` 或策略未启用时自动跳过
+- 后台每 `pollMinutes` 分钟轮询一次；未配置 `QINGYE_QWEATHER_KEY` 或策略未启用时自动跳过
 - 每次触发写入 `weather_logs`（类型 `cold` / `hot` / `rain` / `refresh`），设置页「策略日志」可查看
 
-> 未配置 `QWEATHER_KEY` 时天气模块关闭，不影响其他功能。
+> 未配置 `QINGYE_QWEATHER_KEY` 时天气模块关闭，不影响其他功能。
 
 ---
 
 ## 在线植物资料库（Plantbook）
 
-配置 `PLANTBOOK_CLIENT_ID` 与 `PLANTBOOK_CLIENT_SECRET` 后，可在线扩展资料库，无需人工录入。凭据在 [open.plantbook.io](https://open.plantbook.io) 注册后在「API keys」页生成（OAuth2 client credentials，服务端自动换取并缓存 access_token）。
+配置 `QINGYE_PLANTBOOK_CLIENT_ID` 与 `QINGYE_PLANTBOOK_CLIENT_SECRET` 后，可在线扩展资料库，无需人工录入。凭据在 [open.plantbook.io](https://open.plantbook.io) 注册后在「API keys」页生成（OAuth2 client credentials，服务端自动换取并缓存 access_token）。
 
 ### 工作原理
 
@@ -279,16 +281,16 @@ plant,type,intervalDays,title,startDate
 docker compose up -d
 ```
 
-默认拉取 `ghcr.io/felix2yu/qingye:latest`。数据持久化在命名卷 `qingye-data`（SQLite）、`qingye-uploads`（照片）。可通过 `.env` 或环境变量覆盖端口、`PLANTBOOK_CLIENT_ID` / `PLANTBOOK_CLIENT_SECRET`、`QWEATHER_KEY` 等。
+默认拉取 `ghcr.io/felix2yu/qingye:latest`。数据持久化在命名卷 `qingye-data`（SQLite）、`qingye-uploads`（照片）。可通过 `.env` 或环境变量覆盖端口、`QINGYE_PLANTBOOK_CLIENT_ID` / `QINGYE_PLANTBOOK_CLIENT_SECRET`、`QINGYE_QWEATHER_KEY` 等。
 
 ### 方式二：手动运行
 
 ```bash
 docker run -d --name qingye \
   -p 8081:8081 \
-  -e PLANTBOOK_CLIENT_ID=你的client_id \
-  -e PLANTBOOK_CLIENT_SECRET=你的client_secret \
-  -e QWEATHER_KEY=你的key \
+  -e QINGYE_PLANTBOOK_CLIENT_ID=你的client_id \
+  -e QINGYE_PLANTBOOK_CLIENT_SECRET=你的client_secret \
+  -e QINGYE_QWEATHER_KEY=你的key \
   -v qingye-data:/app/data \
   -v qingye-uploads:/app/uploads \
   ghcr.io/felix2yu/qingye:latest

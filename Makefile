@@ -72,7 +72,7 @@ install-web:
 	cd web && pnpm install --frozen-lockfile
 
 run-server:
-	PORT=$(SERVER_PORT) go run $(MAIN)
+	QINGYE_PORT=$(SERVER_PORT) go run $(MAIN)
 
 run-web:
 	cd web && pnpm run dev -- --port $(WEB_PORT)
