@@ -4,6 +4,12 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 
+// SvelteKit adapter-static 在 vite 构建收尾阶段才写出 index.html，
+// VitePWA 生成 precache 清单时 .svelte-kit/output/client 里还没有它；
+// 若不显式补进清单，SW 顶层的 createHandlerBoundToURL('index.html') 会抛
+// non-precached-url，导致整个 SW 安装失败、离线完全不可用。
+const BUILD_REVISION = Date.now().toString();
+
 export default defineConfig({
   plugins: [
     // SvelteKit 3 起配置统一切入 sveltekit() 插件（svelte.config.js 已移除）
@@ -73,7 +79,10 @@ export default defineConfig({
         // kit 3 下 @vite-pwa/sveltekit 不再生成 sw（其 closeBundle 挂在已消失的 SSR 构建阶段），
         // 改由 vite-plugin-pwa 直连：globDirectory 直接指向 client 产物目录，pattern 去掉 client/ 前缀
         globDirectory: '.svelte-kit/output/client',
-        globPatterns: ['**/*.{js,css,ico,png,svg,webp,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,webmanifest}'],
+        // adapter-static 产出的根入口 HTML 不在 client 目录中，必须显式补入预缓存，
+        // 否则离线导航（与 SW 初始化）都会失败。
+        additionalManifestEntries: [{ url: '/index.html', revision: BUILD_REVISION }],
         // API 与上传走网络
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
