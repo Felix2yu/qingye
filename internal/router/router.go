@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto/subtle"
 	"io/fs"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"qingye/server/internal/config"
 	"qingye/server/internal/handlers"
+	qingyemcp "qingye/server/internal/mcp"
 	"qingye/server/internal/web"
 
 	"github.com/gin-gonic/gin"
@@ -18,12 +20,21 @@ import (
 // Setup 注册路由与中间件（CORS、日志、Recovery 由 gin.Default 提供）
 func Setup(r *gin.Engine, cfg *config.Config) {
 	r.Use(corsMiddleware(cfg.CORSOrigins))
+	// 配置了 QINGYE_TOKEN 才启用令牌校验（为空保持向后兼容）
+	if cfg.Token != "" {
+		r.Use(authMiddleware(cfg.Token))
+	}
 	// 照片静态目录
 	r.Static("/uploads", cfg.UploadDir)
 	// 健康检查
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+	// MCP（Streamable HTTP，无状态 JSON 响应）；鉴权由上面的令牌中间件统一把关
+	r.Any("/mcp", gin.WrapH(qingyemcp.HTTPHandler(&qingyemcp.Deps{
+		Config:       cfg,
+		EnableWrites: cfg.MCPWrite,
+	})))
 
 	api := r.Group("/api")
 
@@ -169,6 +180,51 @@ func serveWebFS(r *gin.Engine) {
 		c.Header("Cache-Control", "no-cache")
 		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	})
+}
+
+// authMiddleware 校验访问令牌：仅覆盖 /api/* 与 /mcp（/healthz、/uploads 与前端静态资源放行）。
+// 支持 Authorization: Bearer <token>、?token=<token> 与 cookie qingye_token，
+// 便于无头客户端走 Header，浏览器直连走 cookie/查询参数。
+func authMiddleware(token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if !strings.HasPrefix(p, "/api/") && p != "/api" && p != "/mcp" {
+			c.Next()
+			return
+		}
+		if tokenMatches(c.Request, token) {
+			c.Next()
+			return
+		}
+		c.Header("WWW-Authenticate", `Bearer realm="qingye"`)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+			"code": http.StatusUnauthorized, "message": "未授权：缺少或无效的访问令牌", "data": nil,
+		})
+	}
+}
+
+// tokenMatches 从 Header / 查询参数 / Cookie 提取令牌并做常量时间比较。
+func tokenMatches(r *http.Request, token string) bool {
+	got := ""
+	if h := strings.TrimSpace(r.Header.Get("Authorization")); h != "" {
+		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+			got = strings.TrimSpace(h[7:])
+		} else {
+			got = h
+		}
+	}
+	if got == "" {
+		got = strings.TrimSpace(r.URL.Query().Get("token"))
+	}
+	if got == "" {
+		if ck, err := r.Cookie("qingye_token"); err == nil {
+			got = strings.TrimSpace(ck.Value)
+		}
+	}
+	if got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 }
 
 // corsMiddleware 限定允许的开发期前端源；origin 不在白名单时仍放行但不带 CORS 头

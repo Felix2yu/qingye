@@ -6,11 +6,16 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"qingye/server/internal/models"
 	"qingye/server/internal/repositories"
 )
+
+// lastWeather 是进程内最近一次成功拉取的天气快照：后台调度器与按请求
+// 构造的 WeatherService 实例共享同一份「当前天气」，避免每次请求都重新联网。
+var lastWeather atomic.Pointer[WeatherNow]
 
 // WeatherService 智能养护策略：根据实时天气调整任务频率、推迟室外浇水、记录调整日志
 type WeatherService struct {
@@ -100,12 +105,16 @@ func (s *WeatherService) Location(cfg models.WeatherConfig) string {
 	return strings.TrimSpace(cfg.City)
 }
 
-// Current 返回最近一次天气快照
+// Current 返回本实例最近一次天气快照
 func (s *WeatherService) Current() *WeatherNow {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.current
 }
+
+// LastWeather 返回进程内最近一次成功拉取的天气快照（跨实例共享）：
+// 后台调度器 Poll 的结果可被按请求新建的 WeatherService 或 MCP 读取；无则返回 nil。
+func LastWeather() *WeatherNow { return lastWeather.Load() }
 
 // Logs 返回天气调整日志（按时间倒序）
 func (s *WeatherService) Logs(limit int) ([]models.WeatherLog, error) {
@@ -133,11 +142,13 @@ func (s *WeatherService) Poll() {
 		s.mu.Lock()
 		s.current = nil
 		s.mu.Unlock()
+		lastWeather.Store(nil)
 		return
 	}
 	s.mu.Lock()
 	s.current = now
 	s.mu.Unlock()
+	lastWeather.Store(now)
 
 	s.applyStrategy(cfg, now)
 }

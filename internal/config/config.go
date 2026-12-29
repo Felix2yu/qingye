@@ -19,6 +19,8 @@ type Config struct {
 	PlantbookSecret   string   // Plantbook OAuth2 client_secret
 	PlantbookToken    string   // 可选：直接使用的 access_token（对应官方 PLANTBOOK_ACCESS_TOKEN，调试用）
 	WebDir            string   // 可选：覆盖前端来源的磁盘目录；默认用 go:embed 内嵌产物
+	Token             string   // 访问令牌（QINGYE_TOKEN）；为空则不启用鉴权（向后兼容）
+	MCPWrite          bool     // 是否向 MCP 暴露写工具（QINGYE_MCP_WRITE=1/true 才开启）
 }
 
 // Load 从环境变量加载配置（支持 .env 文件）
@@ -35,7 +37,18 @@ func Load() *Config {
 		PlantbookSecret:   getEnv("PLANTBOOK_CLIENT_SECRET", ""),
 		PlantbookToken:    getEnv("PLANTBOOK_ACCESS_TOKEN", ""),
 		WebDir:            getEnv("WEB_DIR", ""),
+		Token:             strings.TrimSpace(getEnv("TOKEN", "")),
+		MCPWrite:          envBool(getEnv("MCP_WRITE", "")),
 	}
+}
+
+// envBool 识别常见的开启写法；其余一律视为关闭。
+func envBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // getEnv 读取配置项：优先 QINGYE_<KEY>，兼容无前缀旧名称 <KEY>。

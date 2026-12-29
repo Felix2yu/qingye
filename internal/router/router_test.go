@@ -32,6 +32,7 @@ func TestSetup_RegistersRoutes(t *testing.T) {
 		"POST /api/import/confirm",
 		"GET /api/weather/current",
 		"POST /api/care-logs",
+		"POST /mcp",
 	} {
 		if !registered[want] {
 			t.Errorf("route %q not registered", want)
@@ -126,5 +127,56 @@ func TestServeWeb_WithDir(t *testing.T) {
 	r.ServeHTTP(w2, req2)
 	if w2.Code != http.StatusNotFound {
 		t.Errorf("GET /api/unknown code = %d, want 404", w2.Code)
+	}
+}
+
+func TestAuthMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(authMiddleware("s3cret"))
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
+	r.GET("/api/x", ok)
+	r.POST("/mcp", ok)
+	r.GET("/healthz", ok)
+
+	do := func(method, target string, headers map[string]string, cookies ...*http.Cookie) int {
+		req := httptest.NewRequest(method, target, nil)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	// 健康检查放行
+	if code := do("GET", "/healthz", nil); code != http.StatusOK {
+		t.Errorf("/healthz 应放行，got %d", code)
+	}
+	// /api 与 /mcp 无令牌 → 401
+	if code := do("GET", "/api/x", nil); code != http.StatusUnauthorized {
+		t.Errorf("/api/x 无令牌应为 401，got %d", code)
+	}
+	if code := do("POST", "/mcp", nil); code != http.StatusUnauthorized {
+		t.Errorf("/mcp 无令牌应为 401，got %d", code)
+	}
+	// 错误令牌 → 401
+	if code := do("POST", "/mcp", map[string]string{"Authorization": "Bearer wrong"}); code != http.StatusUnauthorized {
+		t.Errorf("/mcp 错误令牌应为 401，got %d", code)
+	}
+	// Bearer 令牌 → 200
+	if code := do("GET", "/api/x", map[string]string{"Authorization": "Bearer s3cret"}); code != http.StatusOK {
+		t.Errorf("/api/x 正确 Bearer 应为 200，got %d", code)
+	}
+	// 查询参数令牌 → 200
+	if code := do("POST", "/mcp?token=s3cret", nil); code != http.StatusOK {
+		t.Errorf("/mcp 查询参数令牌应为 200，got %d", code)
+	}
+	// Cookie 令牌 → 200
+	if code := do("GET", "/api/x", nil, &http.Cookie{Name: "qingye_token", Value: "s3cret"}); code != http.StatusOK {
+		t.Errorf("/api/x cookie 令牌应为 200，got %d", code)
 	}
 }

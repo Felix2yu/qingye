@@ -188,6 +188,12 @@ QINGYE_PLANTBOOK_ACCESS_TOKEN=
 QINGYE_QWEATHER_KEY=
 # 可选：和风天气接口地址（默认 https://devapi.qweather.com/v7/weather/now）
 QINGYE_QWEATHER_API=
+
+# 可选：访问令牌；配置后 /api/* 与 /mcp 需携带 Authorization: Bearer <token>
+# （也支持 ?token= 或 cookie qingye_token）；留空则不启用鉴权
+QINGYE_TOKEN=
+# 可选：开启 MCP 写工具（默认只暴露只读工具）
+QINGYE_MCP_WRITE=
 ```
 
 > 环境变量统一使用 `QINGYE_` 前缀；旧的无前缀名称（`PORT`、`DB_PATH`、`PLANTBOOK_CLIENT_ID`、`QWEATHER_KEY` 等）仍作为兼容回退读取，新部署请改用新名称。
@@ -197,6 +203,32 @@ QINGYE_QWEATHER_API=
 ```
 # 留空走 Vite 代理；独立域名部署时填后端地址
 VITE_API_BASE=
+```
+
+---
+
+## MCP（AI 客户端接入）
+
+`/mcp` 以 Streamable HTTP（无状态 + JSON 响应）暴露 MCP 服务，供 Claude / Cursor 等 AI 客户端接入。实现使用官方 `github.com/modelcontextprotocol/go-sdk`。
+
+- **鉴权**：配置 `QINGYE_TOKEN` 后，`/mcp` 与 `/api/*` 均需携带 `Authorization: Bearer <token>`（也支持 `?token=` 与 cookie `qingye_token`）；`/healthz`、`/uploads` 与前端静态资源放行。
+- **只读默认**：默认仅暴露 11 个只读工具：`plants_list`、`plant_get`、`tasks_today`、`tasks_upcoming`、`care_logs_list`、`diaries_list`、`library_search`、`library_search_online`、`weather_current`、`weather_strategy`、`stats_overview`。
+- **写工具开关**：设置 `QINGYE_MCP_WRITE=1`（或 `true`）后才注册 5 个写工具：`task_done`、`task_postpone`、`task_create`、`care_log_add`、`diary_add`。照片日记只接受已上传的 `/uploads` 路径或图片 URL，不承载二进制上传。
+- **资源**：`qingye://today`（今日任务 + 临近任务 + 天气）、`qingye://weather/current`、`qingye://plant/{id}/care-guide`（档案 + 匹配到的养护指南）。
+- **提示词**：`daily_care_brief`、`diagnose_plant`、`adjust_for_weather`。
+
+客户端配置示例（`QINGYE_TOKEN` 为空时省略 `headers`）：
+
+```json
+{
+  "mcpServers": {
+    "qingye": {
+      "type": "http",
+      "url": "http://localhost:8081/mcp",
+      "headers": { "Authorization": "Bearer <QINGYE_TOKEN>" }
+    }
+  }
+}
 ```
 
 ---
