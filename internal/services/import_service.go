@@ -3,12 +3,23 @@ package services
 import (
 	"encoding/csv"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	"qingye/server/internal/models"
 	"qingye/server/internal/repositories"
+
+	"gorm.io/gorm"
+)
+
+const (
+	// maxImportPreviewRows 预览明细最多保留的行数。超出后继续解析并统计
+	// Valid/Invalid，但不再为每行构造 map 等明细，避免大文件整表常驻内存。
+	maxImportPreviewRows = 5000
+	// importBatchSize 批量落库的每批行数（每批一个事务）。
+	importBatchSize = 500
 )
 
 // ImportService 批量导入业务（CSV 植物/任务 + 模板复制），支持先预览后确认
@@ -27,14 +38,55 @@ func NewImportService() *ImportService {
 	}
 }
 
-// parseCSV 读取 CSV 文本为二维切片（按 UTF-8，逗号分隔，支持引号）
-func parseCSV(content string) ([][]string, error) {
+// newCSVReader 构造统一的 CSV 读取器（按 UTF-8，逗号分隔，支持引号）
+func newCSVReader(content string) *csv.Reader {
 	r := csv.NewReader(strings.NewReader(content))
 	r.FieldsPerRecord = -1 // 允许每行字段数不一致，后续按列名对齐
 	r.TrimLeadingSpace = true
-	records, err := r.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("CSV 解析失败: %w", err)
+	return r
+}
+
+// estimateCSVRows 粗略预估 CSV 数据行数，用于切片预分配容量
+func estimateCSVRows(content string) int {
+	if content == "" {
+		return 0
+	}
+	n := strings.Count(content, "\n") + 1
+	if n > 200000 {
+		n = 200000
+	}
+	return n
+}
+
+// previewPrealloc 计算预览明细的预分配容量，封顶为 maxImportPreviewRows
+func previewPrealloc(content string) int {
+	n := estimateCSVRows(content)
+	if n > maxImportPreviewRows {
+		n = maxImportPreviewRows
+	}
+	return n
+}
+
+// appendPreviewRow 追加预览明细行；超过上限后丢弃明细（计数仍继续）
+func appendPreviewRow(preview *models.ImportPreview, row models.ImportRow) {
+	if len(preview.Rows) < maxImportPreviewRows {
+		preview.Rows = append(preview.Rows, row)
+	}
+}
+
+// parseCSV 读取 CSV 文本为二维切片（按 UTF-8，逗号分隔，支持引号）
+func parseCSV(content string) ([][]string, error) {
+	r := newCSVReader(content)
+	records := make([][]string, 0, estimateCSVRows(content))
+	for {
+		rec, err := r.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("CSV 解析失败: %w", err)
+		}
+		records = append(records, rec)
 	}
 	return records, nil
 }
@@ -65,14 +117,14 @@ func cell(row []string, idx int) string {
 // PreviewPlants 解析植物 CSV，返回预览
 // 表头示例：name,species,room,note
 func (s *ImportService) PreviewPlants(content string) (*models.ImportPreview, error) {
-	records, err := parseCSV(content)
-	if err != nil {
-		return nil, err
-	}
-	if len(records) < 2 {
+	r := newCSVReader(content)
+	header, err := r.Read()
+	if err == io.EOF {
 		return nil, fmt.Errorf("文件至少包含表头与一行数据")
 	}
-	header := records[0]
+	if err != nil {
+		return nil, fmt.Errorf("CSV 解析失败: %w", err)
+	}
 	nameIdx := columnIndex(header, "name", "名称", "植物名")
 	speciesIdx := columnIndex(header, "species", "品种", "学名")
 	roomIdx := columnIndex(header, "room", "房间", "分组", "位置")
@@ -82,29 +134,27 @@ func (s *ImportService) PreviewPlants(content string) (*models.ImportPreview, er
 	lightIdx := columnIndex(header, "lightReq", "light", "光照", "光照需求")
 	attrIdx := columnIndex(header, "attributes", "attr", "属性", "扩展")
 
-	preview := &models.ImportPreview{Kind: "plants"}
+	preview := &models.ImportPreview{Kind: "plants", Rows: make([]models.ImportRow, 0, previewPrealloc(content))}
 	seen := map[string]bool{}
-	for i, row := range records[1:] {
-		line := i + 1
+	line := 0
+	for {
+		row, rerr := r.Read()
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, fmt.Errorf("CSV 解析失败: %w", rerr)
+		}
+		line++
 		name := cell(row, nameIdx)
 		if name == "" {
-			preview.Rows = append(preview.Rows, models.ImportRow{
+			preview.Invalid++
+			appendPreviewRow(preview, models.ImportRow{
 				Line: line, Status: models.ImportError, Reason: "缺少植物名称",
 			})
-			preview.Invalid++
 			continue
 		}
 		room := cell(row, roomIdx)
-		rowData := map[string]any{
-			"name":         name,
-			"species":      cell(row, speciesIdx),
-			"room":         room,
-			"note":         cell(row, noteIdx),
-			"location":     cell(row, locationIdx),
-			"acquiredDate": cell(row, acquiredIdx),
-			"lightReq":     cell(row, lightIdx),
-			"attributes":   cell(row, attrIdx),
-		}
 		status := models.ImportOK
 		reason := ""
 		if room != "" {
@@ -116,14 +166,35 @@ func (s *ImportService) PreviewPlants(content string) (*models.ImportPreview, er
 			reason = joinReason(reason, "名称重复")
 		}
 		seen[name] = true
-		preview.Rows = append(preview.Rows, models.ImportRow{Line: line, Status: status, Reason: reason, Data: rowData})
 		if status != models.ImportError {
 			preview.Valid++
 		} else {
 			preview.Invalid++
 		}
+		if len(preview.Rows) < maxImportPreviewRows {
+			appendPreviewRow(preview, models.ImportRow{
+				Line: line, Status: status, Reason: reason,
+				Data: map[string]any{
+					"name":         name,
+					"species":      cell(row, speciesIdx),
+					"room":         room,
+					"note":         cell(row, noteIdx),
+					"location":     cell(row, locationIdx),
+					"acquiredDate": cell(row, acquiredIdx),
+					"lightReq":     cell(row, lightIdx),
+					"attributes":   cell(row, attrIdx),
+				},
+			})
+		}
 	}
-	preview.Summary = fmt.Sprintf("共解析 %d 株植物，其中 %d 行可导入、%d 行错误。", len(preview.Rows), preview.Valid, preview.Invalid)
+	if line == 0 {
+		return nil, fmt.Errorf("文件至少包含表头与一行数据")
+	}
+	total := preview.Valid + preview.Invalid
+	preview.Summary = fmt.Sprintf("共解析 %d 株植物，其中 %d 行可导入、%d 行错误。", total, preview.Valid, preview.Invalid)
+	if total > len(preview.Rows) {
+		preview.Summary += fmt.Sprintf("仅展示前 %d 行明细。", len(preview.Rows))
+	}
 	return preview, nil
 }
 
@@ -131,6 +202,21 @@ func (s *ImportService) PreviewPlants(content string) (*models.ImportPreview, er
 func (s *ImportService) ConfirmPlants(preview *models.ImportPreview, accepted []int) (*models.ImportResult, error) {
 	acceptSet := toSet(accepted)
 	res := &models.ImportResult{Kind: "plants"}
+	roomByName, err := s.loadRoomIndex()
+	if err != nil {
+		return nil, err
+	}
+	batch := make([]*models.Plant, 0, importBatchSize)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		ids, skipped := s.createPlantBatch(batch)
+		res.Created += len(ids)
+		res.Skipped += skipped
+		res.PlantIDs = append(res.PlantIDs, ids...)
+		batch = batch[:0]
+	}
 	for _, r := range preview.Rows {
 		if r.Status == models.ImportError {
 			res.Skipped++
@@ -145,10 +231,14 @@ func (s *ImportService) ConfirmPlants(preview *models.ImportPreview, accepted []
 		roomName, _ := m["room"].(string)
 		var roomID uint
 		if roomName != "" {
-			room, err := s.ensureRoom(roomName)
-			if err != nil {
-				res.Skipped++
-				continue
+			room, ok := roomByName[roomName]
+			if !ok {
+				room = &models.Room{Name: roomName}
+				if cerr := s.rooms.Create(room); cerr != nil {
+					res.Skipped++
+					continue
+				}
+				roomByName[roomName] = room
 			}
 			roomID = room.ID
 		}
@@ -166,15 +256,56 @@ func (s *ImportService) ConfirmPlants(preview *models.ImportPreview, accepted []
 				plant.AcquiredDate = &t
 			}
 		}
-		if err := s.plants.Create(plant); err != nil {
-			res.Skipped++
-			continue
+		batch = append(batch, plant)
+		if len(batch) >= importBatchSize {
+			flush()
 		}
-		res.Created++
-		res.PlantIDs = append(res.PlantIDs, plant.ID)
 	}
+	flush()
 	res.Message = fmt.Sprintf("成功导入 %d 株植物，跳过 %d 行。", res.Created, res.Skipped)
 	return res, nil
+}
+
+// createPlantBatch 批量落库一批植物。先走单事务批量插入；失败后回退逐条
+// 插入并保留“跳过失败行”的原有语义。
+func (s *ImportService) createPlantBatch(batch []*models.Plant) ([]uint, int) {
+	if len(batch) == 0 {
+		return nil, 0
+	}
+	if db := repositories.DB; db != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return tx.CreateInBatches(batch, len(batch)).Error
+		}); err == nil {
+			ids := make([]uint, len(batch))
+			for i, p := range batch {
+				ids[i] = p.ID
+			}
+			return ids, 0
+		}
+	}
+	var ids []uint
+	skipped := 0
+	for _, p := range batch {
+		if err := s.plants.Create(p); err != nil {
+			skipped++
+			continue
+		}
+		ids = append(ids, p.ID)
+	}
+	return ids, skipped
+}
+
+// loadRoomIndex 一次载入全部房间并建立名称索引，避免导入循环里逐行查库
+func (s *ImportService) loadRoomIndex() (map[string]*models.Room, error) {
+	rooms, err := s.rooms.List()
+	if err != nil {
+		return nil, err
+	}
+	byName := make(map[string]*models.Room, len(rooms))
+	for i := range rooms {
+		byName[rooms[i].Name] = &rooms[i]
+	}
+	return byName, nil
 }
 
 // ---------- 任务 CSV ----------
@@ -183,14 +314,14 @@ func (s *ImportService) ConfirmPlants(preview *models.ImportPreview, accepted []
 // 表头示例：plant,type,intervalDays,title,startDate
 // type 取值：water(浇水) / fertilize(施肥) / repot(换盆) / prune(修剪) / other(其他)
 func (s *ImportService) PreviewTasks(content string) (*models.ImportPreview, error) {
-	records, err := parseCSV(content)
-	if err != nil {
-		return nil, err
-	}
-	if len(records) < 2 {
+	r := newCSVReader(content)
+	header, err := r.Read()
+	if err == io.EOF {
 		return nil, fmt.Errorf("文件至少包含表头与一行数据")
 	}
-	header := records[0]
+	if err != nil {
+		return nil, fmt.Errorf("CSV 解析失败: %w", err)
+	}
 	plantIdx := columnIndex(header, "plant", "植物", "植物名")
 	typeIdx := columnIndex(header, "type", "类型", "任务类型")
 	intervalIdx := columnIndex(header, "intervalDays", "interval", "周期", "间隔天数")
@@ -201,14 +332,22 @@ func (s *ImportService) PreviewTasks(content string) (*models.ImportPreview, err
 	if err != nil {
 		return nil, err
 	}
-	plantByName := map[string]models.Plant{}
+	plantByName := make(map[string]models.Plant, len(plants))
 	for _, p := range plants {
 		plantByName[strings.ToLower(p.Name)] = p
 	}
 
-	preview := &models.ImportPreview{Kind: "tasks"}
-	for i, row := range records[1:] {
-		line := i + 1
+	preview := &models.ImportPreview{Kind: "tasks", Rows: make([]models.ImportRow, 0, previewPrealloc(content))}
+	line := 0
+	for {
+		row, rerr := r.Read()
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, fmt.Errorf("CSV 解析失败: %w", rerr)
+		}
+		line++
 		plantName := cell(row, plantIdx)
 		typeRaw := strings.ToLower(cell(row, typeIdx))
 		intervalRaw := cell(row, intervalIdx)
@@ -216,34 +355,34 @@ func (s *ImportService) PreviewTasks(content string) (*models.ImportPreview, err
 		startRaw := cell(row, startIdx)
 
 		if plantName == "" || typeRaw == "" {
-			preview.Rows = append(preview.Rows, models.ImportRow{
+			preview.Invalid++
+			appendPreviewRow(preview, models.ImportRow{
 				Line: line, Status: models.ImportError, Reason: "缺少植物名或任务类型",
 			})
-			preview.Invalid++
 			continue
 		}
 		taskType, ok := normalizeTaskType(typeRaw)
 		if !ok {
-			preview.Rows = append(preview.Rows, models.ImportRow{
+			preview.Invalid++
+			appendPreviewRow(preview, models.ImportRow{
 				Line: line, Status: models.ImportError, Reason: "未知任务类型: " + typeRaw,
 			})
-			preview.Invalid++
 			continue
 		}
 		interval, err := strconv.Atoi(intervalRaw)
 		if err != nil || interval <= 0 {
-			preview.Rows = append(preview.Rows, models.ImportRow{
+			preview.Invalid++
+			appendPreviewRow(preview, models.ImportRow{
 				Line: line, Status: models.ImportError, Reason: "周期(intervalDays)需为正整数: " + intervalRaw,
 			})
-			preview.Invalid++
 			continue
 		}
 		if startRaw != "" {
 			if _, perr := time.Parse("2006-01-02", startRaw); perr != nil {
-				preview.Rows = append(preview.Rows, models.ImportRow{
+				preview.Invalid++
+				appendPreviewRow(preview, models.ImportRow{
 					Line: line, Status: models.ImportError, Reason: "开始日期格式应为 YYYY-MM-DD: " + startRaw,
 				})
-				preview.Invalid++
 				continue
 			}
 		}
@@ -255,21 +394,31 @@ func (s *ImportService) PreviewTasks(content string) (*models.ImportPreview, err
 			status = models.ImportError
 			reason = "未找到植物「" + plantName + "」"
 			preview.Invalid++
-		}
-		rowData := map[string]any{
-			"plantName":    plantName,
-			"plantId":      p.ID,
-			"type":         taskType,
-			"title":        titleRaw,
-			"intervalDays": interval,
-			"startDate":    startRaw,
-		}
-		preview.Rows = append(preview.Rows, models.ImportRow{Line: line, Status: status, Reason: reason, Data: rowData})
-		if status == models.ImportOK {
+		} else {
 			preview.Valid++
 		}
+		if len(preview.Rows) < maxImportPreviewRows {
+			appendPreviewRow(preview, models.ImportRow{
+				Line: line, Status: status, Reason: reason,
+				Data: map[string]any{
+					"plantName":    plantName,
+					"plantId":      p.ID,
+					"type":         taskType,
+					"title":        titleRaw,
+					"intervalDays": interval,
+					"startDate":    startRaw,
+				},
+			})
+		}
 	}
-	preview.Summary = fmt.Sprintf("共解析 %d 条任务，其中 %d 行可导入、%d 行错误。", len(preview.Rows), preview.Valid, preview.Invalid)
+	if line == 0 {
+		return nil, fmt.Errorf("文件至少包含表头与一行数据")
+	}
+	total := preview.Valid + preview.Invalid
+	preview.Summary = fmt.Sprintf("共解析 %d 条任务，其中 %d 行可导入、%d 行错误。", total, preview.Valid, preview.Invalid)
+	if total > len(preview.Rows) {
+		preview.Summary += fmt.Sprintf("仅展示前 %d 行明细。", len(preview.Rows))
+	}
 	return preview, nil
 }
 
@@ -277,6 +426,17 @@ func (s *ImportService) PreviewTasks(content string) (*models.ImportPreview, err
 func (s *ImportService) ConfirmTasks(preview *models.ImportPreview, accepted []int) (*models.ImportResult, error) {
 	acceptSet := toSet(accepted)
 	res := &models.ImportResult{Kind: "tasks"}
+	batch := make([]*models.Task, 0, importBatchSize)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		ids, skipped := s.createTaskBatch(batch)
+		res.Created += len(ids)
+		res.Skipped += skipped
+		res.TaskIDs = append(res.TaskIDs, ids...)
+		batch = batch[:0]
+	}
 	for _, r := range preview.Rows {
 		if r.Status != models.ImportOK {
 			res.Skipped++
@@ -310,15 +470,42 @@ func (s *ImportService) ConfirmTasks(preview *models.ImportPreview, accepted []i
 			NextDue:          nextDue,
 			Active:           true,
 		}
-		if err := s.tasks.Create(task); err != nil {
-			res.Skipped++
-			continue
+		batch = append(batch, task)
+		if len(batch) >= importBatchSize {
+			flush()
 		}
-		res.Created++
-		res.TaskIDs = append(res.TaskIDs, task.ID)
 	}
+	flush()
 	res.Message = fmt.Sprintf("成功创建 %d 条任务，跳过 %d 行。", res.Created, res.Skipped)
 	return res, nil
+}
+
+// createTaskBatch 批量落库一批任务；事务失败后回退逐条插入并保留跳过语义
+func (s *ImportService) createTaskBatch(batch []*models.Task) ([]uint, int) {
+	if len(batch) == 0 {
+		return nil, 0
+	}
+	if db := repositories.DB; db != nil {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return tx.CreateInBatches(batch, len(batch)).Error
+		}); err == nil {
+			ids := make([]uint, len(batch))
+			for i, t := range batch {
+				ids[i] = t.ID
+			}
+			return ids, 0
+		}
+	}
+	var ids []uint
+	skipped := 0
+	for _, t := range batch {
+		if err := s.tasks.Create(t); err != nil {
+			skipped++
+			continue
+		}
+		ids = append(ids, t.ID)
+	}
+	return ids, skipped
 }
 
 // ---------- 模板复制 ----------
@@ -374,6 +561,17 @@ func (s *ImportService) ConfirmTemplate(sourceID uint, targetIDs []uint) (*model
 		return nil, err
 	}
 	res := &models.ImportResult{Kind: "template"}
+	batch := make([]*models.Task, 0, importBatchSize)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		ids, skipped := s.createTaskBatch(batch)
+		res.Created += len(ids)
+		res.Skipped += skipped
+		res.TaskIDs = append(res.TaskIDs, ids...)
+		batch = batch[:0]
+	}
 	for _, tid := range targetIDs {
 		target, err := s.plants.Get(tid)
 		if err != nil {
@@ -392,14 +590,13 @@ func (s *ImportService) ConfirmTemplate(sourceID uint, targetIDs []uint) (*model
 				NextDue:          nextDue,
 				Active:           true,
 			}
-			if cerr := s.tasks.Create(task); cerr != nil {
-				res.Skipped++
-				continue
+			batch = append(batch, task)
+			if len(batch) >= importBatchSize {
+				flush()
 			}
-			res.Created++
-			res.TaskIDs = append(res.TaskIDs, task.ID)
 		}
 	}
+	flush()
 	res.Message = fmt.Sprintf("成功复制 %d 条任务到 %d 株植物，跳过 %d 项。", res.Created, len(targetIDs), res.Skipped)
 	return res, nil
 }

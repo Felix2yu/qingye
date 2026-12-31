@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// weatherHTTPClient 和风天气请求共享客户端
+var weatherHTTPClient = &http.Client{Timeout: 8 * time.Second}
+
 // qweatherAPIKey 和风天气 API Key（环境变量 QWEATHER_KEY），未配置时天气模块关闭
 func qingyeEnv(key string) string {
 	if v := os.Getenv("QINGYE_" + key); v != "" {
@@ -50,8 +53,7 @@ func QWeatherNow(loc string) (*WeatherNow, error) {
 	}
 	url := fmt.Sprintf("%s%slocation=%s&key=%s", base, sep, loc, key)
 
-	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := weatherHTTPClient.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("请求天气失败: %w", err)
 	}

@@ -27,6 +27,10 @@ var plantbookBaseURL = "https://open.plantbook.io/api/v1"
 //   - 以学名 pid（如 monstera_deliciosa）作为唯一键，避免中文名歧义
 //   - 详情请求带 lang=zh，优先取 Plantbook 自带的中文 common_name 与字段，免去第三方翻译
 //   - 无凭据时所有方法优雅返回空结果，由上层降级为"仅本地资料库"
+//
+// maxPlantbookResponseBytes 单次 Plantbook 响应体读取上限
+const maxPlantbookResponseBytes = 8 << 20
+
 type PlantbookClient struct {
 	clientID string
 	secret   string
@@ -461,7 +465,7 @@ func (p *PlantbookClient) tryGet(rawURL string) ([]byte, error) {
 		return nil, fmt.Errorf("请求 Plantbook 失败: %w", err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPlantbookResponseBytes))
 	if err != nil {
 		return nil, err
 	}
