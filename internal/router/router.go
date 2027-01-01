@@ -129,25 +129,38 @@ func serveWeb(r *gin.Engine, webDir string) {
 
 // serveWebDir 从磁盘目录托管（开发期或 WEB_DIR 覆盖）。
 func serveWebDir(r *gin.Engine, webDir string) {
-	index := filepath.Join(webDir, "index.html")
+	index, err := os.ReadFile(filepath.Join(webDir, "index.html"))
+	if err != nil {
+		return
+	}
 	r.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
 		if strings.HasPrefix(p, "/api") || strings.HasPrefix(p, "/uploads") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 			return
 		}
-		file := filepath.Join(webDir, filepath.Clean(p))
-		if info, err := os.Stat(file); err == nil && !info.IsDir() {
-			c.File(file)
-			return
+		clean := filepath.Clean(p)
+		if clean != "/" && clean != "/index.html" {
+			file := filepath.Join(webDir, clean)
+			if info, err := os.Stat(file); err == nil && !info.IsDir() {
+				c.File(file)
+				return
+			}
 		}
-		c.File(index)
+		// 直接回写壳页：交给 http.FileServer/ServeFile 时 /index.html 会被
+		// 301 重定向到 "./"，根路径因此陷入无限重定向循环。
+		c.Header("Cache-Control", "no-cache")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	})
 }
 
 // serveWebFS 从 go:embed 内嵌产物托管（单二进制分发）。
 func serveWebFS(r *gin.Engine) {
-	fsys := web.FS()
+	serveWebFSys(r, web.FS())
+}
+
+// serveWebFSys 按给定文件系统托管前端产物，便于测试注入。
+func serveWebFSys(r *gin.Engine, fsys fs.FS) {
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
 		return
@@ -160,8 +173,12 @@ func serveWebFS(r *gin.Engine) {
 			return
 		}
 		name := strings.TrimPrefix(path.Clean(p), "/")
-		if name == "" || name == "." {
-			name = "index.html"
+		if name == "" || name == "." || name == "index.html" {
+			// 根路径与 /index.html 直接回写壳页：交给 http.FileServer 会因
+			// /index.html 被 301 重定向到 "./" 而形成无限循环。
+			c.Header("Cache-Control", "no-cache")
+			c.Data(http.StatusOK, "text/html; charset=utf-8", index)
+			return
 		}
 		if _, err := fs.Stat(fsys, name); err == nil {
 			if strings.HasPrefix(p, "/_app/") || strings.HasPrefix(p, "/assets/") {

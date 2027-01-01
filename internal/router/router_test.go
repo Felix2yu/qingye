@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"qingye/server/internal/config"
 
@@ -127,6 +128,56 @@ func TestServeWeb_WithDir(t *testing.T) {
 	r.ServeHTTP(w2, req2)
 	if w2.Code != http.StatusNotFound {
 		t.Errorf("GET /api/unknown code = %d, want 404", w2.Code)
+	}
+
+	// /index.html 也要直接返回壳页，不能被 301 到 "./" 造成重定向循环
+	req3 := httptest.NewRequest("GET", "/index.html", nil)
+	w3 := httptest.NewRecorder()
+	r.ServeHTTP(w3, req3)
+	if w3.Code != http.StatusOK {
+		t.Errorf("GET /index.html code = %d, want 200", w3.Code)
+	}
+	if w3.Header().Get("Location") != "" {
+		t.Errorf("GET /index.html should not redirect, got Location %q", w3.Header().Get("Location"))
+	}
+}
+
+func TestServeWebFS_NoRedirectLoop(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	serveWebFSys(r, fstest.MapFS{
+		"index.html":           {Data: []byte("<!doctype html><html></html>")},
+		"_app/app.js":          {Data: []byte("console.log(1)")},
+		"favicon.ico":          {Data: []byte("icon")},
+		"sw.js":                {Data: []byte("self.addEventListener('install',()=>{})")},
+		"manifest.webmanifest": {Data: []byte("{}")},
+	})
+
+	cases := []struct {
+		path     string
+		wantCode int
+		wantBody string
+	}{
+		{"/", http.StatusOK, "<!doctype html><html></html>"},
+		{"/index.html", http.StatusOK, "<!doctype html><html></html>"},
+		{"/plants/1", http.StatusOK, "<!doctype html><html></html>"},
+		{"/_app/app.js", http.StatusOK, "console.log(1)"},
+		{"/favicon.ico", http.StatusOK, "icon"},
+		{"/manifest.webmanifest", http.StatusOK, "{}"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest("GET", tc.path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.wantCode {
+			t.Errorf("GET %s code = %d, want %d", tc.path, w.Code, tc.wantCode)
+		}
+		if loc := w.Header().Get("Location"); loc != "" {
+			t.Errorf("GET %s should not redirect, got Location %q", tc.path, loc)
+		}
+		if w.Body.String() != tc.wantBody {
+			t.Errorf("GET %s body = %q, want %q", tc.path, w.Body.String(), tc.wantBody)
+		}
 	}
 }
 
